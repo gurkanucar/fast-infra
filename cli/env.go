@@ -119,6 +119,9 @@ func envSet(dir, name string, pairs []string) error {
 		if !envKeyRe.MatchString(k) {
 			return fmt.Errorf("invalid key %q (must match [A-Za-z_][A-Za-z0-9_]*)", k)
 		}
+		if strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("value for %q may not contain newlines", k)
+		}
 		if _, dup := updates[k]; !dup {
 			order = append(order, k)
 		}

@@ -90,16 +90,28 @@ func deploy(name, tag string) error {
 	// 2×replicas, which matters on a small VPS (a Spring Boot app that needs
 	// -Xmx256m no longer needs double that headroom to deploy). The Traefik
 	// retry middleware keeps each brief swap window free of dropped requests.
-	old := psQ(dir, tag) // containers running the previous image
+	old, err := psQ(dir, tag) // containers running the previous image
+	if err != nil {
+		return fmt.Errorf("listing running replicas failed: %w", err)
+	}
 	added, step := 0, 0
 	for added < app.Replicas || len(old) > 0 {
 		if added < app.Replicas {
-			before := psQ(dir, tag)
+			before, err := psQ(dir, tag)
+			if err != nil {
+				recordDeployment(dir, tag, "failed")
+				return fmt.Errorf("listing running replicas failed: %w", err)
+			}
 			if err := dc(dir, tag, "up", "-d", "--no-recreate", "--scale", "app="+strconv.Itoa(len(before)+1)); err != nil {
 				recordDeployment(dir, tag, "failed")
 				return fmt.Errorf("starting new replica failed: %w", err)
 			}
-			newIDs := diff(psQ(dir, tag), before)
+			cur, err := psQ(dir, tag)
+			if err != nil {
+				recordDeployment(dir, tag, "failed")
+				return fmt.Errorf("listing running replicas failed: %w", err)
+			}
+			newIDs := diff(cur, before)
 			if len(newIDs) == 0 {
 				recordDeployment(dir, tag, "failed")
 				return fmt.Errorf("no new container was created")
@@ -140,10 +152,13 @@ func deploy(name, tag string) error {
 	return nil
 }
 
-func psQ(dir, tag string) []string {
+// psQ lists the app's running container IDs. It returns an error rather than an
+// empty slice on failure: the deploy loop scales to len(psQ)+1, so a swallowed
+// error would look like "zero containers" and scale a multi-replica app *down*.
+func psQ(dir, tag string) ([]string, error) {
 	out, err := dcOut(dir, tag, "ps", "-q", "app")
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var ids []string
 	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
@@ -151,7 +166,7 @@ func psQ(dir, tag string) []string {
 			ids = append(ids, l)
 		}
 	}
-	return ids
+	return ids, nil
 }
 
 func diff(all, old []string) []string {
@@ -168,7 +183,13 @@ func diff(all, old []string) []string {
 	return out
 }
 
-var healthClient = &http.Client{Timeout: 3 * time.Second}
+// healthClient probes the app's health path. It does not follow redirects, so a
+// 3xx is judged on its own status (counted healthy, per the check below) instead
+// of chasing the app somewhere else.
+var healthClient = &http.Client{
+	Timeout:       3 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
 
 // probeHealthy reports whether a container is running and answers 2xx/3xx at its
 // health path. The GET is made from here (host or panel) over the platform

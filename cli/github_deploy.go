@@ -75,7 +75,8 @@ func ensureDeployKey() (string, error) {
 }
 
 func installAuthorizedKey(line string) error {
-	if existing, _ := os.ReadFile(authKeysPath); strings.Contains(string(existing), strings.TrimSpace(line)) {
+	existing, _ := os.ReadFile(authKeysPath)
+	if strings.Contains(string(existing), strings.TrimSpace(line)) {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(authKeysPath), 0o700); err != nil {
@@ -86,6 +87,11 @@ func installAuthorizedKey(line string) error {
 		return err
 	}
 	defer f.Close()
+	// Start on a fresh line if the file didn't end in one — otherwise the new key
+	// concatenates onto the last entry and corrupts it (a path to SSH lockout).
+	if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
+		line = "\n" + line
+	}
 	_, err = f.WriteString(line)
 	return err
 }
@@ -366,6 +372,13 @@ func handleGithubDeploy(w http.ResponseWriter, r *http.Request) {
 	name := body.Name
 	if name == "" {
 		name = body.Repo
+	}
+	// Validate here too: when the app dir already exists createApp is skipped, so
+	// name would otherwise reach filepath.Join and the committed workflow path
+	// unchecked.
+	if !nameRe.MatchString(name) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid app name"})
+		return
 	}
 	// Create the app unless it already exists (re-running just refreshes the
 	// secrets/workflow).

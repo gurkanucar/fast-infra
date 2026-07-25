@@ -58,8 +58,13 @@ func main() {
 	}
 }
 
-// appDir returns apps/<name>, verifying we run from the repo root.
+// appDir returns apps/<name>, verifying we run from the repo root. The name is
+// validated (a panel {name} path wildcard can otherwise decode %2F into "/" or
+// "..", so an unchecked name would let handlers traverse out of apps/).
 func appDir(name string) (string, error) {
+	if !nameRe.MatchString(name) {
+		return "", fmt.Errorf("invalid app name")
+	}
 	if _, err := os.Stat("apps"); err != nil {
 		return "", fmt.Errorf("apps/ not found — run from the fast-infra repo root")
 	}
