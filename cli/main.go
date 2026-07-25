@@ -14,6 +14,7 @@ const usage = `platform — deploy apps on a single VPS with zero downtime
 Usage:
   platform new <name>                 scaffold apps/<name> (app.yaml, .env, compose)
   platform deploy <name> [tag]        rolling deploy (default tag: latest)
+  platform restart <name>             recreate at the current tag (applies .env changes)
   platform rollback <name>            redeploy the previous successful tag
   platform scale <name> <replicas>    scale running replicas (persisted to app.yaml)
   platform status [name]              overview, or deployment history for one app
@@ -34,6 +35,8 @@ func main() {
 		err = cmdNew(os.Args[2:])
 	case "deploy":
 		err = cmdDeploy(os.Args[2:])
+	case "restart":
+		err = cmdRestart(os.Args[2:])
 	case "rollback":
 		err = cmdRollback(os.Args[2:])
 	case "scale":

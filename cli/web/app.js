@@ -315,7 +315,7 @@ async function openDetail(name) {
         <div class="card sect">
           <h4>Deploy</h4>
           <div class="inline"><input id="deploy-tag" placeholder="tag — empty = latest build"><button class="primary" id="do-deploy">Deploy</button><button id="do-rollback">Rollback</button></div>
-          <div class="inline" style="margin-top:.55rem"><button id="do-start">Start</button><button id="do-stop">Stop</button><span class="muted small">start = redeploy current tag · stop = down (keeps files)</span></div>
+          <div class="inline" style="margin-top:.55rem"><button id="do-restart">Restart</button><button id="do-stop">Stop</button><span class="muted small">restart = recreate at current tag (applies .env changes) · stop = down (keeps files)</span></div>
           <pre id="op-log" class="op-log hidden"></pre>
         </div>
         <div class="card sect">
@@ -386,7 +386,7 @@ async function openDetail(name) {
 
   $("#do-deploy").onclick = () => actStream(name, "deploy", { tag: $("#deploy-tag").value.trim() }, "#do-deploy", "Deploying…");
   $("#do-rollback").onclick = () => actStream(name, "rollback", {}, "#do-rollback", "Rolling back…");
-  $("#do-start").onclick = () => actStream(name, "start", {}, "#do-start", "Starting…");
+  $("#do-restart").onclick = () => actStream(name, "restart", {}, "#do-restart", "Restarting…");
   $("#do-stop").onclick = () => act(name, "stop", {}, "#do-stop", "Stopping…");
   $("#do-scale").onclick = () => act(name, "scale", { replicas: +$("#scale-n").value }, "#do-scale", "Scaling…");
   $("#cfg-save").onclick = () => saveConfig(name);

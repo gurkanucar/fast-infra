@@ -104,7 +104,7 @@ func cmdServe(args []string) error {
 	mux.HandleFunc("DELETE /api/apps/{name}", requireAuth(handleRemove))
 	mux.HandleFunc("POST /api/apps/{name}/deploy", requireAuth(handleDeploy))
 	mux.HandleFunc("POST /api/apps/{name}/stop", requireAuth(handleStop))
-	mux.HandleFunc("POST /api/apps/{name}/start", requireAuth(handleStart))
+	mux.HandleFunc("POST /api/apps/{name}/restart", requireAuth(handleRestart))
 	mux.HandleFunc("POST /api/apps/{name}/rollback", requireAuth(handleRollback))
 	mux.HandleFunc("POST /api/apps/{name}/scale", requireAuth(handleScale))
 	mux.HandleFunc("GET /api/apps/{name}/env", requireAuth(handleEnvGet))
@@ -408,14 +408,11 @@ func handleStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"stopped": true})
 }
 
-func handleStart(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	dir, err := appDir(name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	streamRun(w, "deploy", name, currentTag(dir))
+// handleRestart recreates the app's containers at the current tag so they pick
+// up .env changes (and starts the app if it was stopped) — a rolling swap, so no
+// downtime. The name is validated by the restart command's own appDir call.
+func handleRestart(w http.ResponseWriter, r *http.Request) {
+	streamRun(w, "restart", r.PathValue("name"))
 }
 
 type serviceLink struct {

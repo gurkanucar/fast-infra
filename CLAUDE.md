@@ -32,7 +32,7 @@ Apps must: (1) listen on `port` — the compose template injects it as the `PORT
 ```
 install.sh                  one-shot VPS bootstrap (generates all passwords)
 infra/docker-compose.yml    shared services, network name: platform
-cli/                        the `platform` binary (new/deploy/rollback/scale/status/env/remove/serve)
+cli/                        the `platform` binary (new/deploy/restart/rollback/scale/status/env/remove/serve)
 cli/templates/              compose template embedded via go:embed
 cli/web/                    web panel SPA (embedded via go:embed; served by `platform serve`)
 workflows/deploy-template.yml   reusable GH Actions workflow (copy into fork's .github/workflows/)
