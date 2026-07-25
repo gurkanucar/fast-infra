@@ -23,7 +23,7 @@ No Kubernetes, no daemon, no web UI. A ~4GB VPS comfortably runs the platform pl
 | OpenObserve | Logs + traces + metrics in one binary, OTLP-native, 14-day retention (`logs.<domain>`) |
 | Dozzle | Live `docker logs -f` in the browser (`tail.<domain>`, basic-auth) |
 | RabbitMQ | Optional, off by default (`--profile rabbitmq`) |
-| `platform` CLI | Single static Go binary: new / deploy / rollback / scale / status / env / remove |
+| `platform` CLI | Single static Go binary: new / deploy / restart / rollback / scale / status / env / remove |
 
 ## Install (on the VPS)
 
@@ -103,8 +103,10 @@ Manage an app's environment (the `.env` file) without a text editor:
 platform env blog list                       # show current keys and values
 platform env blog set STRIPE_KEY=sk_live_... # add or update one or more keys
 platform env blog unset STRIPE_KEY           # remove keys
-platform deploy blog                          # apply — .env is read when containers start
+platform restart blog                         # apply — recreates containers so they re-read .env
 ```
+
+`.env` is read only when a container is created, so changing it needs a container recreate, not a plain restart. `platform restart` (or the panel's **Restart** button) does a zero-downtime rolling recreate at the current tag for exactly this; a full `platform deploy` applies it too.
 
 Retire an app:
 

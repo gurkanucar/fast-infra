@@ -19,6 +19,22 @@ func cmdDeploy(args []string) error {
 	return deploy(args[0], tag)
 }
 
+// cmdRestart recreates the app's containers at the current tag. The rolling swap
+// creates fresh containers, which read .env at creation — so this is how an env
+// change is applied (a plain `docker restart` would keep the old environment).
+func cmdRestart(args []string) error {
+	if len(args) != 1 {
+		return fmt.Errorf("usage: platform restart <name>")
+	}
+	dir, err := appDir(args[0])
+	if err != nil {
+		return err
+	}
+	tag := currentTag(dir)
+	fmt.Printf("Restarting %s — recreating at %s to pick up .env\n", args[0], tag)
+	return deploy(args[0], tag)
+}
+
 func cmdRollback(args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: platform rollback <name>")
