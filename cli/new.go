@@ -12,6 +12,24 @@ import (
 
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// domainRe / imageRe keep app.yaml values that get rendered verbatim into the
+// compose template (Traefik Host(`{{.Domain}}`) rule, the image ref) free of
+// characters — backticks, spaces, quotes, newlines — that could break out and
+// inject extra routing labels or YAML.
+var domainRe = regexp.MustCompile(`^[a-zA-Z0-9.-]+$`)
+var imageRe = regexp.MustCompile(`^[a-zA-Z0-9._/:@-]+$`)
+
+// validateAppFields checks the free-form fields that reach the compose template.
+func validateAppFields(app *App) error {
+	if !domainRe.MatchString(app.Domain) {
+		return fmt.Errorf("domain may only contain letters, digits, dots and dashes")
+	}
+	if !imageRe.MatchString(app.Image) {
+		return fmt.Errorf("image has invalid characters")
+	}
+	return nil
+}
+
 func cmdNew(args []string) error {
 	if len(args) != 1 {
 		return fmt.Errorf("usage: platform new <name>")
@@ -94,6 +112,9 @@ func createApp(app *App, wantDB, wantRedis bool) (provisionOutcome, error) {
 	}
 	if app.Replicas == 0 {
 		app.Replicas = 1
+	}
+	if err := validateAppFields(app); err != nil {
+		return out, err
 	}
 	dir, err := appDir(app.Name)
 	if err != nil {

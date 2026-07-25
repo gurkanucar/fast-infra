@@ -68,6 +68,18 @@ func loadApp(dir string) (*App, error) {
 	if app.Name == "" || app.Image == "" || app.Domain == "" {
 		return nil, fmt.Errorf("app.yaml must set name, image and domain")
 	}
+	// Guard against values that would break a deploy: replicas < 1 drains every
+	// container and settles to zero (outage); port 0 / empty health make the
+	// probe unreachable so deploys never succeed. Fall back to the defaults.
+	if app.Port <= 0 {
+		app.Port = 8080
+	}
+	if app.Health == "" {
+		app.Health = "/health"
+	}
+	if app.Replicas < 1 {
+		app.Replicas = 1
+	}
 	return app, nil
 }
 

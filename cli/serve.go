@@ -257,11 +257,17 @@ func handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 	if body.Health != "" {
 		app.Health = body.Health
 	}
-	if err := app.save(dir); err != nil {
+	if err := validateAppFields(app); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	// Render first: only persist app.yaml once the compose file renders cleanly,
+	// so a bad value can't leave the two files out of sync.
+	if err := app.render(dir); err != nil {
 		writeErr(w, err)
 		return
 	}
-	if err := app.render(dir); err != nil {
+	if err := app.save(dir); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -293,9 +299,11 @@ func handleList(w http.ResponseWriter, r *http.Request) {
 		go func(i int, name string) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if info, err := appInfoFor(name); err == nil {
-				infos[i] = info
-			}
+			goRecover("appInfoFor", func() {
+				if info, err := appInfoFor(name); err == nil {
+					infos[i] = info
+				}
+			})
 		}(i, name)
 	}
 	wg.Wait()
@@ -319,9 +327,9 @@ func handleDetail(w http.ResponseWriter, r *http.Request) {
 		wg      sync.WaitGroup
 	)
 	wg.Add(3)
-	go func() { defer wg.Done(); info, infoErr = appInfoFor(name) }()
-	go func() { defer wg.Done(); db = pgHasDB(name) }()
-	go func() { defer wg.Done(); rd = redisHasUser(name) }()
+	go func() { defer wg.Done(); goRecover("appInfoFor", func() { info, infoErr = appInfoFor(name) }) }()
+	go func() { defer wg.Done(); goRecover("pgHasDB", func() { db = pgHasDB(name) }) }()
+	go func() { defer wg.Done(); goRecover("redisHasUser", func() { rd = redisHasUser(name) }) }()
 	wg.Wait()
 	if infoErr != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": infoErr.Error()})
@@ -542,7 +550,11 @@ func handleScale(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleEnvGet(w http.ResponseWriter, r *http.Request) {
-	dir := filepath.Join("apps", r.PathValue("name"))
+	dir, err := appDir(r.PathValue("name"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	lines, err := readEnvLines(dir)
 	if err != nil {
 		writeErr(w, err)
@@ -564,7 +576,11 @@ func handleEnvGet(w http.ResponseWriter, r *http.Request) {
 
 func handleEnvPut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	dir := filepath.Join("apps", name)
+	dir, err := appDir(name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	var body struct {
 		Set   map[string]string `json:"set"`
 		Unset []string          `json:"unset"`
@@ -619,6 +635,18 @@ func handleRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- helpers ----------------------------------------------------------------
+
+// goRecover runs fn, containing any panic so a background goroutine started by a
+// handler can't crash the whole panel (net/http only recovers the per-request
+// goroutine, not ones the handler spawns).
+func goRecover(label string, fn func()) {
+	defer func() {
+		if p := recover(); p != nil {
+			fmt.Fprintf(os.Stderr, "%s panicked: %v\n", label, p)
+		}
+	}()
+	fn()
+}
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")

@@ -119,7 +119,8 @@ func replicaState(dir, tag string, port int, health string) (running, healthy in
 	if !strings.HasPrefix(health, "/") {
 		health = "/" + health
 	}
-	for _, id := range psQ(dir, tag) {
+	ids, _ := psQ(dir, tag)
+	for _, id := range ids {
 		ok, exited := probeHealthy(id, port, health)
 		if exited {
 			continue

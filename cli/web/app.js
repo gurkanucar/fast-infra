@@ -8,6 +8,9 @@ async function api(method, path, body) {
     opts.body = JSON.stringify(body);
   }
   const res = await fetch(path, opts);
+  // A 401 on anything but the login call itself means the session expired —
+  // drop back to the login view instead of leaving the page erroring silently.
+  if (res.status === 401 && path !== "/api/login") { show("login"); }
   let data = null;
   try { data = await res.json(); } catch { /* no body */ }
   return { ok: res.ok, status: res.status, data };
@@ -259,13 +262,20 @@ function appCard(a) {
 }
 
 /* ---- detail page ---- */
+// detailGen guards against a slow load from an earlier app clobbering a newer
+// one: each openDetail bumps it, and every async loader bails if it changed
+// (otherwise opening app A then B could render A's data — and A's owner/repo —
+// into B's page, so "Save & redeploy" would rewrite the wrong repo).
+let detailGen = 0;
 async function openDetail(name) {
+  const gen = ++detailGen;
   $("#detail-name").textContent = name;
   $("#detail-body").innerHTML = '<div class="loading"><span class="spinner"></span> Loading…</div>';
   show("detail");
   window.scrollTo(0, 0);
   const r = await api("GET", "/api/apps/" + encodeURIComponent(name));
-  if (!r.ok) { $("#detail-body").innerHTML = '<p class="muted" style="padding:1rem 0">Couldn’t load this app.</p>'; return; }
+  if (gen !== detailGen) return;
+  if (!r.ok || !r.data || !r.data.app) { $("#detail-body").innerHTML = '<p class="muted" style="padding:1rem 0">Couldn’t load this app.</p>'; return; }
   const { app, history, db, redis } = r.data;
   $("#detail-name").textContent = app.name;
   const shortSha = (t) => (/^[0-9a-f]{7,}$/.test(t) ? t.slice(0, 10) : t);
@@ -385,16 +395,16 @@ async function openDetail(name) {
   $("#do-remove").onclick = () => removeApp(name);
   $("#env-add").onclick = () => addEnvRow("", "");
   $("#env-save").onclick = () => saveEnv(name);
-  loadEnv(name);
-  loadDeploySettings(name, app);
-  loadCommitMessages(name);
+  loadEnv(name, gen);
+  loadDeploySettings(name, app, gen);
+  loadCommitMessages(name, gen);
 }
 
 // loadCommitMessages fills each history row with its commit's subject line (full
 // message in the tooltip). Best-effort: only GitHub-backed apps return anything.
-async function loadCommitMessages(name) {
+async function loadCommitMessages(name, gen) {
   const r = await api("GET", `/api/apps/${encodeURIComponent(name)}/commits`);
-  if (!r.ok || !r.data) return;
+  if (gen !== detailGen || !r.ok || !r.data) return;
   $(".hist").querySelectorAll("li[data-sha]").forEach((li) => {
     const full = r.data[li.dataset.sha];
     if (!full) return;
@@ -406,9 +416,10 @@ async function loadCommitMessages(name) {
 
 // loadDeploySettings shows the GitHub deploy trigger controls, but only for apps
 // set up via "Deploy from GitHub" (their repo has a caller workflow to edit).
-async function loadDeploySettings(name, app) {
-  const card = $("#deploy-settings-card");
+async function loadDeploySettings(name, app, gen) {
   const r = await api("GET", `/api/apps/${encodeURIComponent(name)}/deploy-settings`);
+  if (gen !== detailGen) return;
+  const card = $("#deploy-settings-card");
   if (!r.ok || !r.data || !r.data.available) { card.hidden = true; return; }
   const d = r.data;
   card.hidden = false;
@@ -509,9 +520,10 @@ async function provision(name, body, btnSel) {
 
 /* ---- env editor ---- */
 let envRemoved = new Set(), envOrig = {};
-async function loadEnv(name) {
+async function loadEnv(name, gen) {
   envRemoved = new Set(); envOrig = {};
   const r = await api("GET", `/api/apps/${encodeURIComponent(name)}/env`);
+  if (gen !== undefined && gen !== detailGen) return;
   $("#env-list").innerHTML = "";
   (r.data || []).forEach((kv) => { envOrig[kv.key] = kv.value; addEnvRow(kv.key, kv.value); });
 }

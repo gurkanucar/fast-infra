@@ -20,8 +20,24 @@ const ghScope = "repo workflow read:packages"
 
 var ghClient = &http.Client{Timeout: 20 * time.Second}
 
-// ghDeviceCode holds the pending device authorization (single operator).
-var ghDeviceCode string
+// ghDeviceCode holds the pending device authorization (single operator). Guarded
+// by a mutex because connect/poll/disconnect run on separate request goroutines.
+var (
+	ghDeviceCode   string
+	ghDeviceCodeMu sync.Mutex
+)
+
+func setDeviceCode(c string) {
+	ghDeviceCodeMu.Lock()
+	ghDeviceCode = c
+	ghDeviceCodeMu.Unlock()
+}
+
+func getDeviceCode() string {
+	ghDeviceCodeMu.Lock()
+	defer ghDeviceCodeMu.Unlock()
+	return ghDeviceCode
+}
 
 func ghTokenPath() string { return filepath.Join("infra", ".gh_token") }
 
@@ -101,13 +117,14 @@ func handleGithubConnect(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "GitHub did not return a device code"})
 		return
 	}
-	ghDeviceCode = res.DeviceCode
+	setDeviceCode(res.DeviceCode)
 	writeJSON(w, 200, map[string]any{"userCode": res.UserCode, "verificationUri": res.VerificationURI, "interval": res.Interval})
 }
 
 // handleGithubPoll exchanges the device code for a token once the user authorizes.
 func handleGithubPoll(w http.ResponseWriter, r *http.Request) {
-	if ghDeviceCode == "" {
+	code := getDeviceCode()
+	if code == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no pending authorization"})
 		return
 	}
@@ -117,7 +134,7 @@ func handleGithubPoll(w http.ResponseWriter, r *http.Request) {
 	}
 	form := url.Values{
 		"client_id":   {ghClientID},
-		"device_code": {ghDeviceCode},
+		"device_code": {code},
 		"grant_type":  {"urn:ietf:params:oauth:grant-type:device_code"},
 	}
 	if err := ghPostForm("https://github.com/login/oauth/access_token", form, &res); err != nil {
@@ -129,7 +146,7 @@ func handleGithubPoll(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, err)
 			return
 		}
-		ghDeviceCode = ""
+		setDeviceCode("")
 		writeJSON(w, 200, map[string]string{"status": "connected"})
 		return
 	}
@@ -138,7 +155,7 @@ func handleGithubPoll(w http.ResponseWriter, r *http.Request) {
 
 func handleGithubDisconnect(w http.ResponseWriter, r *http.Request) {
 	os.Remove(ghTokenPath())
-	ghDeviceCode = ""
+	setDeviceCode("")
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
